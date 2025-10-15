@@ -1,0 +1,810 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import random
+import time
+
+class Process:
+    def __init__(self, pid, arrival_time, burst_time, priority=0):
+        self.pid = pid
+        self.arrival_time = arrival_time
+        self.burst_time = burst_time
+        self.remaining_time = burst_time
+        self.priority = priority
+        self.completion_time = 0
+        self.turnaround_time = 0
+        self.waiting_time = 0
+        self.color = f'#{random.randint(100, 255):02x}{random.randint(100, 255):02x}{random.randint(150, 255):02x}'
+        self.status = "Waiting"
+
+class CPUSchedulerGame:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("CPU Scheduler Master - Interactive Edition")
+        self.root.geometry("1300x850")
+        self.root.configure(bg="#0a0e27")
+        
+        self.score = 0
+        self.level = 1
+        self.processes = []
+        self.current_time = 0
+        self.is_running = False
+        self.selected_algorithm = None
+        self.animation_speed = 500
+        self.is_animating = False
+        self.cpu_idle = True
+        
+        self.show_main_menu()
+    
+    def animate_title(self, label, colors, index=0):
+        """Animate title color"""
+        if hasattr(self, 'title_animation_id'):
+            label.config(fg=colors[index % len(colors)])
+            self.title_animation_id = self.root.after(300, lambda: self.animate_title(label, colors, index + 1))
+    
+    def show_main_menu(self):
+        self.clear_window()
+        self.is_running = False
+        
+        container = tk.Frame(self.root, bg="#0a0e27")
+        container.pack(expand=True, fill="both")
+        
+        center = tk.Frame(container, bg="#0a0e27")
+        center.place(relx=0.5, rely=0.5, anchor="center")
+        
+        # Animated title
+        title_frame = tk.Frame(center, bg="#0a0e27")
+        title_frame.pack(pady=30)
+        
+        title = tk.Label(title_frame, text="⚡ CPU SCHEDULER", 
+                        font=("Helvetica", 48, "bold"), fg="#00ffff", bg="#0a0e27")
+        title.pack()
+        
+        subtitle = tk.Label(title_frame, text="MASTER", 
+                           font=("Helvetica", 42, "bold"), fg="#ff00ff", bg="#0a0e27")
+        subtitle.pack()
+        
+        # Animate colors
+        colors = ["#00ffff", "#00ff88", "#ffd700", "#ff00ff"]
+        self.animate_title(title, colors)
+        
+        tagline = tk.Label(center, text="⚙️  Interactive Real-Time Process Scheduling  ⚙️", 
+                          font=("Helvetica", 16, "italic"), fg="#ffd700", bg="#0a0e27")
+        tagline.pack(pady=20)
+        
+        if self.score > 0:
+            score_frame = tk.Frame(center, bg="#1a1a40", bd=3, relief="ridge")
+            score_frame.pack(pady=15)
+            tk.Label(score_frame, text=f"🏆 Score: {self.score} | Level: {self.level}", 
+                    font=("Helvetica", 14, "bold"), fg="#ffd700", bg="#1a1a40",
+                    padx=20, pady=10).pack()
+        
+        btn_frame = tk.Frame(center, bg="#0a0e27")
+        btn_frame.pack(pady=20)
+        
+        buttons = [
+            ("🎮 START GAME", self.show_algorithm_menu, "#00ff88", "#00cc66"),
+            ("📚 HOW TO PLAY", self.show_instructions, "#00d4ff", "#0099cc"),
+            ("🏆 STATS", self.show_high_scores, "#ff00ff", "#cc00cc"),
+            ("❌ EXIT", self.root.quit, "#ff4466", "#cc3344")
+        ]
+        
+        for text, cmd, bg, hover in buttons:
+            btn = tk.Button(btn_frame, text=text, command=cmd,
+                          font=("Helvetica", 16, "bold"), bg=bg, fg="white",
+                          width=25, height=2, bd=0, cursor="hand2",
+                          activebackground=hover, activeforeground="white")
+            btn.pack(pady=8)
+            self.add_hover_effect(btn, bg, hover)
+    
+    def add_hover_effect(self, button, normal_color, hover_color):
+        button.bind("<Enter>", lambda e: button.config(bg=hover_color, relief="raised"))
+        button.bind("<Leave>", lambda e: button.config(bg=normal_color, relief="flat"))
+    
+    def show_instructions(self):
+        self.clear_window()
+        
+        container = tk.Frame(self.root, bg="#0a0e27")
+        container.pack(expand=True, fill="both", padx=50, pady=30)
+        
+        header = tk.Frame(container, bg="#1a1a40", bd=3, relief="raised")
+        header.pack(fill="x", pady=(0, 20))
+        
+        tk.Label(header, text="📚 HOW TO PLAY", 
+                font=("Helvetica", 32, "bold"), fg="#00ffff", bg="#1a1a40",
+                pady=15).pack()
+        
+        content_frame = tk.Frame(container, bg="#1a1a40", bd=3, relief="sunken")
+        content_frame.pack(fill="both", expand=True)
+        
+        canvas = tk.Canvas(content_frame, bg="#1a1a40", highlightthickness=0)
+        scrollbar = ttk.Scrollbar(content_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg="#1a1a40")
+        
+        scrollable_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        
+        instructions = [
+            ("🎯 OBJECTIVE", "Watch processes execute in REAL-TIME!\nSchedule efficiently to minimize waiting time.", "#ffd700"),
+            ("🎮 INTERACTIVE FEATURES", "• Click processes to see details\n• Adjust animation speed\n• Watch CPU in action\n• Real-time statistics\n• Step-by-step execution", "#00ff88"),
+            ("📊 ALGORITHMS", "• FCFS: First Come First Serve\n• SJF: Shortest Job First\n• Priority: Higher priority first\n• Round Robin: Time-sliced (Quantum=3)", "#00d4ff"),
+            ("💯 SCORING", "Better efficiency = Higher score!\nBonus for speed and accuracy!", "#ff00ff"),
+        ]
+        
+        for title, text, color in instructions:
+            section = tk.Frame(scrollable_frame, bg="#0f1535", bd=2, relief="groove")
+            section.pack(fill="x", padx=20, pady=10)
+            
+            title_label = tk.Label(section, text=title, font=("Helvetica", 18, "bold"), 
+                    fg=color, bg="#0f1535", anchor="w")
+            title_label.pack(fill="x", padx=15, pady=10)
+            
+            text_label = tk.Label(section, text=text, font=("Helvetica", 12), 
+                    fg="white", bg="#0f1535", anchor="w", justify="left")
+            text_label.pack(fill="x", padx=15, pady=10)
+        
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        tk.Button(container, text="← BACK TO MENU", command=self.show_main_menu,
+                 font=("Helvetica", 14, "bold"), bg="#00d4ff", fg="white",
+                 width=20, height=2, bd=0, cursor="hand2").pack(pady=20)
+    
+    def show_high_scores(self):
+        self.clear_window()
+        
+        container = tk.Frame(self.root, bg="#0a0e27")
+        container.pack(expand=True, fill="both", padx=50, pady=50)
+        
+        header = tk.Frame(container, bg="#1a1a40", bd=3, relief="raised")
+        header.pack(fill="x", pady=(0, 30))
+        
+        tk.Label(header, text="🏆 YOUR STATISTICS", 
+                font=("Helvetica", 36, "bold"), fg="#ffd700", bg="#1a1a40",
+                pady=20).pack()
+        
+        score_card = tk.Frame(container, bg="#1a1a40", bd=5, relief="raised")
+        score_card.pack(pady=20)
+        
+        tk.Label(score_card, text="PERFORMANCE STATS", 
+                font=("Helvetica", 20, "bold"), fg="#00ffff", bg="#1a1a40").pack(pady=15)
+        
+        stats = [
+            ("🏆 Total Score", self.score, "#00ff88"),
+            ("📊 Current Level", self.level, "#ff00ff"),
+            ("⭐ Rank", "Scheduler Pro" if self.score > 500 else "Rising Star", "#ffd700")
+        ]
+        
+        for label, value, color in stats:
+            row = tk.Frame(score_card, bg="#0f1535", bd=2, relief="groove")
+            row.pack(fill="x", padx=20, pady=8)
+            
+            tk.Label(row, text=label, font=("Helvetica", 14), 
+                    fg="white", bg="#0f1535", anchor="w", width=20).pack(side="left", padx=10, pady=10)
+            tk.Label(row, text=str(value), font=("Helvetica", 14, "bold"), 
+                    fg=color, bg="#0f1535", anchor="e", width=20).pack(side="right", padx=10, pady=10)
+        
+        tk.Button(container, text="← BACK TO MENU", command=self.show_main_menu,
+                 font=("Helvetica", 14, "bold"), bg="#00d4ff", fg="white",
+                 width=20, height=2, bd=0, cursor="hand2").pack(pady=30)
+    
+    def show_algorithm_menu(self):
+        self.clear_window()
+        
+        container = tk.Frame(self.root, bg="#0a0e27")
+        container.pack(expand=True, fill="both")
+        
+        center = tk.Frame(container, bg="#0a0e27")
+        center.place(relx=0.5, rely=0.5, anchor="center")
+        
+        header_frame = tk.Frame(center, bg="#1a1a40", bd=3, relief="raised")
+        header_frame.pack(pady=20, fill="x")
+        
+        tk.Label(header_frame, text=f"⚡ LEVEL {self.level}", 
+                font=("Helvetica", 32, "bold"), fg="#00ffff", bg="#1a1a40",
+                pady=15).pack()
+        
+        score_label = tk.Label(header_frame, text=f"Score: {self.score} 🏆", 
+                font=("Helvetica", 18, "bold"), fg="#ffd700", bg="#1a1a40")
+        score_label.pack(pady=10)
+        
+        tk.Label(center, text="🎯 Choose Your Scheduling Algorithm", 
+                font=("Helvetica", 20, "italic"), fg="#ff00ff", bg="#0a0e27").pack(pady=15)
+        
+        algorithms = [
+            ("⏭️ FCFS", "First Come First Serve", "Sequential - Easy", 
+             lambda: self.start_game("FCFS"), "#00ff88"),
+            ("⚡ SJF", "Shortest Job First", "Optimal - Medium", 
+             lambda: self.start_game("SJF"), "#00d4ff"),
+            ("⭐ PRIORITY", "Priority Scheduling", "Importance-based - Medium", 
+             lambda: self.start_game("Priority"), "#ff00ff"),
+            ("🔄 ROUND ROBIN", "Time Quantum (Q=3)", "Fair & Preemptive - Hard", 
+             lambda: self.start_game("RR"), "#ffd700")
+        ]
+        
+        for icon, name, desc, cmd, color in algorithms:
+            algo_frame = tk.Frame(center, bg="#1a1a40", bd=2, relief="raised", cursor="hand2")
+            algo_frame.pack(pady=8, fill="x", padx=20)
+            
+            btn = tk.Button(algo_frame, text=f"{icon} {name}", command=cmd,
+                          font=("Helvetica", 16, "bold"), bg=color, fg="white",
+                          width=35, height=2, bd=0, cursor="hand2")
+            btn.pack(padx=5, pady=5)
+            
+            desc_label = tk.Label(algo_frame, text=desc, font=("Helvetica", 10, "italic"), 
+                    fg="#aaaaaa", bg="#1a1a40")
+            desc_label.pack(pady=5)
+        
+        tk.Button(center, text="← BACK", command=self.show_main_menu,
+                 font=("Helvetica", 14, "bold"), bg="#ff4466", fg="white",
+                 width=20, height=2, bd=0, cursor="hand2").pack(pady=20)
+    
+    def start_game(self, algorithm):
+        self.selected_algorithm = algorithm
+        self.is_running = False
+        self.generate_processes()
+        self.show_game_screen()
+    
+    def generate_processes(self):
+        self.processes = []
+        num_processes = min(5 + self.level, 10)
+        
+        for i in range(num_processes):
+            pid = f"P{i+1}"
+            arrival = random.randint(0, max(1, self.level * 2))
+            burst = random.randint(3, 8 + self.level * 2)
+            priority = random.randint(1, 5)
+            process = Process(pid, arrival, burst, priority)
+            self.processes.append(process)
+        
+        self.current_time = 0
+    
+    def show_game_screen(self):
+        self.clear_window()
+        
+        # Top bar
+        top_bar = tk.Frame(self.root, bg="#1a1a40", height=80, bd=3, relief="raised")
+        top_bar.pack(fill="x")
+        top_bar.pack_propagate(False)
+        
+        info_frame = tk.Frame(top_bar, bg="#1a1a40")
+        info_frame.pack(side="left", padx=20)
+        
+        labels_data = [
+            (f"⚙️ {self.selected_algorithm}", "#00ffff"),
+            (f"📊 Level {self.level}", "#ffd700"),
+            (f"🏆 Score: {self.score}", "#00ff88")
+        ]
+        
+        for text, color in labels_data:
+            tk.Label(info_frame, text=text, font=("Helvetica", 16, "bold"),
+                    fg=color, bg="#1a1a40", padx=15).pack(side="left")
+        
+        # Speed control
+        speed_frame = tk.Frame(top_bar, bg="#1a1a40")
+        speed_frame.pack(side="right", padx=20)
+        
+        tk.Label(speed_frame, text="Animation Speed:", font=("Helvetica", 12, "bold"),
+                fg="white", bg="#1a1a40").pack(side="left", padx=5)
+        
+        self.speed_var = tk.IntVar(value=2)
+        speeds = [("Slow", 1), ("Normal", 2), ("Fast", 3)]
+        for text, val in speeds:
+            tk.Radiobutton(speed_frame, text=text, variable=self.speed_var, value=val,
+                          font=("Helvetica", 10), bg="#1a1a40", fg="white",
+                          selectcolor="#0f1535", activebackground="#1a1a40",
+                          command=self.update_speed).pack(side="left", padx=5)
+        
+        # Main content
+        main = tk.Frame(self.root, bg="#0a0e27")
+        main.pack(expand=True, fill="both", padx=15, pady=15)
+        
+        # Left panel - Process info
+        left_panel = tk.Frame(main, bg="#0a0e27", width=350)
+        left_panel.pack(side="left", fill="both", padx=(0, 10))
+        left_panel.pack_propagate(False)
+        
+        # CPU Status
+        cpu_frame = tk.LabelFrame(left_panel, text="💻 CPU STATUS", 
+                                 font=("Helvetica", 14, "bold"), fg="#00ffff",
+                                 bg="#1a1a40", bd=3, relief="raised")
+        cpu_frame.pack(fill="x", pady=(0, 10))
+        
+        self.cpu_label = tk.Label(cpu_frame, text="IDLE", font=("Helvetica", 24, "bold"),
+                                 fg="#ffd700", bg="#1a1a40", pady=20)
+        self.cpu_label.pack()
+        
+        self.cpu_process_label = tk.Label(cpu_frame, text="No process running", 
+                                          font=("Helvetica", 12), fg="white", bg="#1a1a40",
+                                          pady=10)
+        self.cpu_process_label.pack()
+        
+        # Current time
+        time_frame = tk.LabelFrame(left_panel, text="⏱️ CURRENT TIME", 
+                                  font=("Helvetica", 14, "bold"), fg="#00ffff",
+                                  bg="#1a1a40", bd=3, relief="raised")
+        time_frame.pack(fill="x", pady=(0, 10))
+        
+        self.time_label = tk.Label(time_frame, text="0", font=("Helvetica", 36, "bold"),
+                                   fg="#00ff88", bg="#1a1a40", pady=15)
+        self.time_label.pack()
+        
+        # Process Queue
+        queue_frame = tk.LabelFrame(left_panel, text="📋 PROCESS QUEUE", 
+                                   font=("Helvetica", 14, "bold"), fg="#00ffff",
+                                   bg="#1a1a40", bd=3, relief="raised")
+        queue_frame.pack(fill="both", expand=True)
+        
+        # Create treeview
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("Game.Treeview", 
+                       background="#1a1a40", foreground="white",
+                       fieldbackground="#1a1a40", borderwidth=0,
+                       font=("Helvetica", 10))
+        style.configure("Game.Treeview.Heading",
+                       background="#0f1535", foreground="#00ffff",
+                       font=("Helvetica", 11, "bold"))
+        style.map("Game.Treeview", background=[("selected", "#00d4ff")])
+        
+        columns = ("PID", "AT", "BT", "Pri", "Status")
+        self.tree = ttk.Treeview(queue_frame, columns=columns, show="headings", 
+                                height=10, style="Game.Treeview")
+        
+        col_widths = {"PID": 50, "AT": 40, "BT": 40, "Pri": 40, "Status": 80}
+        col_names = {"PID": "PID", "AT": "AT", "BT": "BT", "Pri": "P", "Status": "Status"}
+        
+        for col in columns:
+            self.tree.heading(col, text=col_names[col])
+            self.tree.column(col, width=col_widths[col], anchor="center")
+        
+        self.populate_tree()
+        self.tree.pack(fill="both", expand=True, padx=5, pady=5)
+        
+        # Right panel - Visualization
+        right_panel = tk.Frame(main, bg="#0a0e27")
+        right_panel.pack(side="right", fill="both", expand=True)
+        
+        # Gantt Chart
+        gantt_frame = tk.LabelFrame(right_panel, text="📊 GANTT CHART - REAL TIME EXECUTION", 
+                                   font=("Helvetica", 14, "bold"), fg="#00ffff",
+                                   bg="#1a1a40", bd=3, relief="raised")
+        gantt_frame.pack(fill="both", expand=True, pady=(0, 10))
+        
+        h_scroll = tk.Scrollbar(gantt_frame, orient="horizontal")
+        h_scroll.pack(side="bottom", fill="x")
+        
+        self.canvas = tk.Canvas(gantt_frame, bg="#ffffff", height=200,
+                               xscrollcommand=h_scroll.set, highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, padx=10, pady=(10, 0))
+        
+        h_scroll.config(command=self.canvas.xview)
+        
+        # Results
+        self.results_frame = tk.LabelFrame(right_panel, text="📈 RESULTS & STATISTICS", 
+                                          font=("Helvetica", 14, "bold"), fg="#00ffff",
+                                          bg="#1a1a40", bd=3, relief="raised")
+        self.results_frame.pack(fill="both")
+        
+        self.results_label = tk.Label(self.results_frame, 
+                                     text="👉 Click EXECUTE to watch real-time scheduling!", 
+                                     font=("Helvetica", 13, "bold"), fg="#ffd700", bg="#1a1a40",
+                                     pady=25)
+        self.results_label.pack()
+        
+        # Control buttons
+        btn_container = tk.Frame(right_panel, bg="#0a0e27")
+        btn_container.pack(pady=15)
+        
+        buttons = [
+            ("▶️ EXECUTE", self.execute_animated, "#00ff88", "#00cc66"),
+            ("⏸️ PAUSE", self.pause_animation, "#ffd700", "#ccaa00"),
+            ("➡️ NEXT LEVEL", self.next_level, "#ff00ff", "#cc00cc"),
+            ("🏠 MENU", self.go_back_to_menu, "#ff4466", "#cc3344")
+        ]
+        
+        for text, cmd, bg, hover in buttons:
+            btn = tk.Button(btn_container, text=text, command=cmd,
+                          font=("Helvetica", 13, "bold"), bg=bg, fg="white",
+                          width=16, height=2, bd=0, cursor="hand2")
+            btn.pack(side="left", padx=8)
+            self.add_hover_effect(btn, bg, hover)
+    
+    def populate_tree(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        
+        for p in self.processes:
+            self.tree.insert("", "end", values=(p.pid, p.arrival_time, p.burst_time, p.priority, p.status))
+    
+    def update_tree(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        
+        for p in self.processes:
+            status = p.status
+            self.tree.insert("", "end", values=(p.pid, p.arrival_time, p.burst_time, p.priority, status))
+    
+    def update_speed(self):
+        speed_map = {1: 1000, 2: 500, 3: 200}
+        self.animation_speed = speed_map[self.speed_var.get()]
+    
+    def execute_animated(self):
+        if self.is_animating:
+            messagebox.showinfo("⚠️ Running", "Animation already in progress!")
+            return
+        
+        # Clear canvas completely
+        self.canvas.delete("all")
+        
+        # Reset all animation state
+        self.is_animating = True
+        self.current_time = 0
+        
+        for p in self.processes:
+            p.remaining_time = p.burst_time
+            p.completion_time = 0
+            p.turnaround_time = 0
+            p.waiting_time = 0
+            p.status = "Waiting"
+        
+        self.update_tree()
+        self.time_label.config(text="0")
+        self.results_label.config(text="⏳ Executing... Watch the animation!", fg="#ffd700")
+        
+        if self.selected_algorithm == "FCFS":
+            self.animate_fcfs()
+        elif self.selected_algorithm == "SJF":
+            self.animate_sjf()
+        elif self.selected_algorithm == "Priority":
+            self.animate_priority()
+        elif self.selected_algorithm == "RR":
+            self.animate_rr()
+    
+    def pause_animation(self):
+        self.is_animating = False
+        messagebox.showinfo("⏸️ Paused", "Animation paused!")
+    
+    def animate_fcfs(self):
+        self.processes.sort(key=lambda x: x.arrival_time)
+        self.animate_process_sequence(self.processes, 0, 0, 20)
+    
+    def animate_sjf(self):
+        remaining = self.processes.copy()
+        self.animate_sjf_step(remaining, [], 0, 20)
+    
+    def animate_priority(self):
+        remaining = self.processes.copy()
+        self.animate_priority_step(remaining, [], 0, 20)
+    
+    def animate_rr(self):
+        queue = self.processes.copy()
+        queue.sort(key=lambda x: x.arrival_time)
+        for p in queue:
+            p.remaining_time = p.burst_time
+        self.animate_rr_step(queue, [], 0, 20)
+    
+    def animate_process_sequence(self, processes, index, current_time, x_pos):
+        if not self.is_animating or index >= len(processes):
+            self.is_animating = False
+            self.finalize_results()
+            return
+        
+        process = processes[index]
+        
+        if current_time < process.arrival_time:
+            current_time = process.arrival_time
+        
+        self.cpu_label.config(text="BUSY", fg="#ff4466")
+        self.cpu_process_label.config(text=f"Executing: {process.pid}")
+        process.status = "Running"
+        self.update_tree()
+        
+        self.animate_single_burst(process, current_time, x_pos, 0, 
+                                 lambda: self.continue_fcfs(processes, index, current_time, x_pos, process))
+    
+    def continue_fcfs(self, processes, index, current_time, x_pos, process):
+        current_time += process.burst_time
+        process.completion_time = current_time
+        process.turnaround_time = process.completion_time - process.arrival_time
+        process.waiting_time = process.turnaround_time - process.burst_time
+        process.status = "Completed"
+        
+        self.time_label.config(text=str(current_time))
+        self.update_tree()
+        
+        self.cpu_label.config(text="IDLE", fg="#ffd700")
+        self.cpu_process_label.config(text="No process running")
+        
+        self.root.after(self.animation_speed, 
+                       lambda: self.animate_process_sequence(processes, index + 1, 
+                                                             current_time, x_pos + process.burst_time * 20 + 5))
+    
+    def animate_single_burst(self, process, start_time, x_pos, elapsed, callback):
+        if not self.is_animating:
+            return
+        
+        if elapsed < process.burst_time:
+            width = (elapsed + 1) * 20
+            self.canvas.delete("current_process")
+            
+            # Draw the process block
+            self.canvas.create_rectangle(x_pos, 30, x_pos + width, 100, 
+                                        fill=process.color, outline="#333333", width=3,
+                                        tags="current_process")
+            self.canvas.create_text(x_pos + width/2, 65, 
+                                   text=process.pid, font=("Helvetica", 12, "bold"), 
+                                   fill="white", tags="current_process")
+            
+            # Draw start time only once
+            if elapsed == 0:
+                self.canvas.create_text(x_pos, 120, text=str(start_time), 
+                                       font=("Helvetica", 10, "bold"), tags=f"time_{x_pos}")
+            
+            self.time_label.config(text=str(start_time + elapsed + 1))
+            
+            # Update scroll region
+            bbox = self.canvas.bbox("all")
+            if bbox:
+                self.canvas.config(scrollregion=(0, 0, bbox[2] + 100, 200))
+            
+            self.root.after(self.animation_speed, 
+                           lambda: self.animate_single_burst(process, start_time, x_pos, elapsed + 1, callback))
+        else:
+            # Finalize the process block
+            final_x = x_pos + process.burst_time * 20
+            self.canvas.create_text(final_x, 120, 
+                                   text=str(start_time + process.burst_time), 
+                                   font=("Helvetica", 10, "bold"), tags=f"time_{final_x}")
+            callback()
+    
+    def animate_sjf_step(self, remaining, completed, current_time, x_pos):
+        if not self.is_animating or not remaining:
+            self.is_animating = False
+            self.finalize_results()
+            return
+        
+        available = [p for p in remaining if p.arrival_time <= current_time]
+        
+        if not available:
+            current_time = min(p.arrival_time for p in remaining)
+            self.root.after(self.animation_speed, 
+                           lambda: self.animate_sjf_step(remaining, completed, current_time, x_pos))
+            return
+        
+        process = min(available, key=lambda x: x.burst_time)
+        
+        self.cpu_label.config(text="BUSY", fg="#ff4466")
+        self.cpu_process_label.config(text=f"Executing: {process.pid}")
+        process.status = "Running"
+        self.update_tree()
+        
+        self.animate_single_burst(process, current_time, x_pos, 0,
+                                 lambda: self.continue_sjf(remaining, completed, current_time, x_pos, process))
+    
+    def continue_sjf(self, remaining, completed, current_time, x_pos, process):
+        current_time += process.burst_time
+        process.completion_time = current_time
+        process.turnaround_time = process.completion_time - process.arrival_time
+        process.waiting_time = process.turnaround_time - process.burst_time
+        process.status = "Completed"
+        
+        self.time_label.config(text=str(current_time))
+        self.update_tree()
+        
+        remaining.remove(process)
+        completed.append(process)
+        
+        self.cpu_label.config(text="IDLE", fg="#ffd700")
+        self.cpu_process_label.config(text="No process running")
+        
+        self.root.after(self.animation_speed,
+                       lambda: self.animate_sjf_step(remaining, completed, current_time, 
+                                                     x_pos + process.burst_time * 20 + 5))
+    
+    def animate_priority_step(self, remaining, completed, current_time, x_pos):
+        if not self.is_animating or not remaining:
+            self.is_animating = False
+            self.finalize_results()
+            return
+        
+        available = [p for p in remaining if p.arrival_time <= current_time]
+        
+        if not available:
+            current_time = min(p.arrival_time for p in remaining)
+            self.root.after(self.animation_speed,
+                           lambda: self.animate_priority_step(remaining, completed, current_time, x_pos))
+            return
+        
+        process = max(available, key=lambda x: x.priority)
+        
+        self.cpu_label.config(text="BUSY", fg="#ff4466")
+        self.cpu_process_label.config(text=f"Executing: {process.pid} (Priority: {process.priority})")
+        process.status = "Running"
+        self.update_tree()
+        
+        self.animate_single_burst(process, current_time, x_pos, 0,
+                                 lambda: self.continue_priority(remaining, completed, current_time, x_pos, process))
+    
+    def continue_priority(self, remaining, completed, current_time, x_pos, process):
+        current_time += process.burst_time
+        process.completion_time = current_time
+        process.turnaround_time = process.completion_time - process.arrival_time
+        process.waiting_time = process.turnaround_time - process.burst_time
+        process.status = "Completed"
+        
+        self.time_label.config(text=str(current_time))
+        self.update_tree()
+        
+        remaining.remove(process)
+        completed.append(process)
+        
+        self.cpu_label.config(text="IDLE", fg="#ffd700")
+        self.cpu_process_label.config(text="No process running")
+        
+        self.root.after(self.animation_speed,
+                       lambda: self.animate_priority_step(remaining, completed, current_time,
+                                                          x_pos + process.burst_time * 20 + 5))
+    
+    def animate_rr_step(self, queue, ready_queue, current_time, x_pos):
+        time_quantum = 3
+        
+        if not self.is_animating or (not queue and not ready_queue):
+            self.is_animating = False
+            self.finalize_results()
+            return
+        
+        while queue and queue[0].arrival_time <= current_time:
+            ready_queue.append(queue.pop(0))
+        
+        if not ready_queue:
+            current_time = queue[0].arrival_time if queue else current_time
+            self.root.after(self.animation_speed,
+                           lambda: self.animate_rr_step(queue, ready_queue, current_time, x_pos))
+            return
+        
+        process = ready_queue.pop(0)
+        exec_time = min(time_quantum, process.remaining_time)
+        
+        self.cpu_label.config(text="BUSY", fg="#ff4466")
+        self.cpu_process_label.config(text=f"Executing: {process.pid} (Remaining: {process.remaining_time})")
+        process.status = "Running"
+        self.update_tree()
+        
+        self.animate_rr_burst(process, current_time, x_pos, 0, exec_time,
+                             lambda: self.continue_rr(queue, ready_queue, current_time, x_pos, process, exec_time))
+    
+    def animate_rr_burst(self, process, start_time, x_pos, elapsed, exec_time, callback):
+        if not self.is_animating:
+            return
+        
+        if elapsed < exec_time:
+            width = (elapsed + 1) * 20
+            self.canvas.delete("current_process")
+            
+            # Draw the process block
+            self.canvas.create_rectangle(x_pos, 30, x_pos + width, 100,
+                                        fill=process.color, outline="#333333", width=3,
+                                        tags="current_process")
+            self.canvas.create_text(x_pos + width/2, 65,
+                                   text=process.pid, font=("Helvetica", 12, "bold"),
+                                   fill="white", tags="current_process")
+            
+            # Draw start time only once
+            if elapsed == 0:
+                self.canvas.create_text(x_pos, 120, text=str(start_time),
+                                       font=("Helvetica", 10, "bold"), tags=f"time_{x_pos}")
+            
+            self.time_label.config(text=str(start_time + elapsed + 1))
+            
+            # Update scroll region
+            bbox = self.canvas.bbox("all")
+            if bbox:
+                self.canvas.config(scrollregion=(0, 0, bbox[2] + 100, 200))
+            
+            self.root.after(self.animation_speed,
+                           lambda: self.animate_rr_burst(process, start_time, x_pos, elapsed + 1, exec_time, callback))
+        else:
+            # Finalize the process block
+            final_x = x_pos + exec_time * 20
+            self.canvas.create_text(final_x, 120,
+                                   text=str(start_time + exec_time),
+                                   font=("Helvetica", 10, "bold"), tags=f"time_{final_x}")
+            callback()
+    
+    def continue_rr(self, queue, ready_queue, current_time, x_pos, process, exec_time):
+        current_time += exec_time
+        process.remaining_time -= exec_time
+        
+        self.time_label.config(text=str(current_time))
+        
+        while queue and queue[0].arrival_time <= current_time:
+            ready_queue.append(queue.pop(0))
+        
+        if process.remaining_time > 0:
+            ready_queue.append(process)
+            process.status = "Waiting"
+        else:
+            process.completion_time = current_time
+            process.turnaround_time = process.completion_time - process.arrival_time
+            process.waiting_time = process.turnaround_time - process.burst_time
+            process.status = "Completed"
+        
+        self.update_tree()
+        
+        self.cpu_label.config(text="IDLE", fg="#ffd700")
+        self.cpu_process_label.config(text="No process running")
+        
+        self.root.after(self.animation_speed,
+                       lambda: self.animate_rr_step(queue, ready_queue, current_time,
+                                                    x_pos + exec_time * 20 + 5))
+    
+    def finalize_results(self):
+        self.is_running = True
+        
+        avg_waiting = sum(p.waiting_time for p in self.processes) / len(self.processes)
+        avg_turnaround = sum(p.turnaround_time for p in self.processes) / len(self.processes)
+        
+        points = max(0, int(100 - avg_waiting * 5))
+        self.score += points
+        
+        result_text = f"""
+✅ Scheduling Complete!
+
+📊 Performance Metrics:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏱️  Average Waiting Time: {avg_waiting:.2f} units
+🔄 Average Turnaround Time: {avg_turnaround:.2f} units
+
+🎉 Points Earned: +{points}
+🏆 Total Score: {self.score}
+
+{self.get_performance_rating(avg_waiting)}
+        """
+        
+        self.results_label.config(text=result_text, fg="#00ff88", font=("Helvetica", 11, "bold"))
+        
+        self.cpu_label.config(text="IDLE", fg="#ffd700")
+        self.cpu_process_label.config(text="All processes completed!")
+    
+    def get_performance_rating(self, avg_waiting):
+        if avg_waiting < 3:
+            return "⭐⭐⭐⭐⭐ EXCELLENT!"
+        elif avg_waiting < 5:
+            return "⭐⭐⭐⭐ GREAT!"
+        elif avg_waiting < 7:
+            return "⭐⭐⭐ GOOD!"
+        elif avg_waiting < 10:
+            return "⭐⭐ FAIR"
+        else:
+            return "⭐ NEEDS IMPROVEMENT"
+    
+    def next_level(self):
+        if not self.is_running:
+            messagebox.showwarning("⚠️ Not Ready", "Please execute the scheduling algorithm first!")
+            return
+        
+        self.level += 1
+        self.is_running = False
+        
+        messagebox.showinfo("🎉 Level Up!",
+                          f"Congratulations! Advancing to Level {self.level}!\n\n🏆 Your Score: {self.score}")
+        
+        self.show_algorithm_menu()
+    
+    def go_back_to_menu(self):
+        self.is_animating = False
+        self.is_running = False
+        self.show_main_menu()
+    
+    def clear_window(self):
+        if hasattr(self, 'title_animation_id'):
+            self.root.after_cancel(self.title_animation_id)
+        
+        for widget in self.root.winfo_children():
+            widget.destroy()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    game = CPUSchedulerGame(root)
+    root.mainloop()
